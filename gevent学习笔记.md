@@ -35,7 +35,7 @@ Implicit context switch back to bar
 ```
 
 下图将控制流形象化，就像在调试器中单步执行整个程序，以说明上下文切换如何发生。
-![调用流程](attachment/img/1/flow.gif)
+![调用流程](attachment/img/flow.gif)
 
 gevent真正的能力在于我们把它用于网络和IO相关的功能,相互之间协调的工作
 ```python
