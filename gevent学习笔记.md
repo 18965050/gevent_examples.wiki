@@ -37,7 +37,9 @@ Implicit context switch back to bar
 下图将控制流形象化，就像在调试器中单步执行整个程序，以说明上下文切换如何发生。
 ![调用流程](attachment/img/flow.gif)
 
-gevent真正的能力在于我们把它用于网络和IO相关的功能,相互之间协调的工作
+当我们在受限于网络或IO的函数中使用gevent，这些函数会被协作式的调度，gevent的真正能力会得到发挥。Gevent处理了所有的细节， 来保证你的网络库会在可能的时候，隐式交出greenlet上下文的执行权。 这样的一种用法是如何强大，怎么强调都不为过。或者我们举些例子来详述。
+
+下面例子中的select()函数通常是一个在各种文件描述符上轮询的阻塞调用。
 ```python
 import time
 import gevent
@@ -76,7 +78,7 @@ Ended Polling:  at 2.0 seconds
 Ended Polling:  at 2.0 seconds
 ```
 
-一个比较综合的例子,定义一个task函数,它是不确定的(并不能保证相同的输入输出).在这种情况运行task函数的作用只是暂停其执行几秒钟的随机数.
+下面是另外一个多少有点人造色彩的例子，定义一个非确定性的(non-deterministic) 的task函数(给定相同输入的情况下，它的输出不保证相同)。 此例中执行这个函数的副作用就是，每次task在它的执行过程中都会随机地停某些秒。
 ```python
 
 import gevent
@@ -127,12 +129,14 @@ Task 3 done
 Task 2 done
 ```
 
-在同步的情况所有任务都会顺序的运行,当每个任务执行的时候导致主程序 blocking.
-程序重要的部分是包装起来的函数gevent.spawn , 它是Greenlet的线程. 初始化的greenlets储存在一个数组threads ,然后提交给 gevent.joinall函数,然后阻塞当前的程序去运行所有greenlets.只有当所有greenlets停止的时候程序才会继续运行.
+上例中，在同步的部分，所有的task都同步的执行， 结果当每个task在执行时主流程被阻塞(主流程的执行暂时停住)。
 
-要注意的是异步的情况程序是无序的,异步的执行时间是远少于同步的.事实上同步去完成每个任务停止2秒的话,结果是要20秒才能完成整个队列.在异步的情况最大的运行时间大概就是2秒,因为每个任务的执行都不会阻塞其他的任务.
+程序的重要部分是将task函数封装到Greenlet内部线程的gevent.spawn。 初始化的greenlet列表存放在数组threads中，此数组被传给gevent.joinall 函数，后者阻塞当前流程，并执行所有给定的greenlet。执行流程只会在 所有greenlet执行完后才会继续向下走。
 
-一个更常见的情况,是从服务器上异步获取数据,请求之间 fetch() 的运行时间会给服务器带来不同的负载.
+要重点留意的是，异步的部分本质上是随机的，而且异步部分的整体运行时间比同步要大大减少。事实上，同步部分的最大运行时间，即是每个task停0.002秒，结果整个 队列要停0.02秒。而异步部分的最大运行时间大致为0.002秒，因为没有任何一个task会 阻塞其它task的执行。
+
+一个更常见的应用场景，如异步地向服务器取数据，取数据操作的执行时间 依赖于发起取数据请求时远端服务器的负载，各个请求的执行时间会有差别。
+
 ```python
 import gevent.monkey
 gevent.monkey.patch_socket()
@@ -174,7 +178,7 @@ if __name__ == '__main__': main()
 
 ```
 ### 确定性
-正如之前提到的，greenlets是确定性的．给相同的输入就总会提供相同的输出．例如展开一个任务来比较一个multiprocessing pool和一个gevent pool.
+就像之前所提到的，greenlet具有确定性。在相同配置相同输入的情况下，它们总是会产生相同的输出。下面就有例子，我们在multiprocessing的pool之间执行一系列的 任务，与在gevent的pool之间执行作比较。
 ```python
 import time
 
@@ -214,12 +218,14 @@ False
 True
 ```
 
-虽然gevent通常是可确定的, 但当你和外部的服务比如socket或文件交互时,来源的不确定性会潜入你的程序.因此即使gevent是一种"可确定性的并发"形式, 它们依然和POSIX线程和进程一样会遇到相同的问题(这里指顺序不定).
-并发的一个老大难问题是"竞态", 比如两线程/进程依赖同一共享资源但同时需要修改资源的值. 资源的结果会变成依赖执行顺序时间的修改后的值. 这是个问题, 通常我们应该避免竞态的出现, 因为这会让程序行为变成不可确定
-解决此问题的方法是避免使用全局状态,全局状态和import时状态的副作用会让你感到很头疼
+即使gevent通常带有确定性，当开始与如socket或文件等外部服务交互时， 不确定性也可能溜进你的程序中。因此尽管gevent线程是一种“确定的并发”形式， 使用它仍然可能会遇到像使用POSIX线程或进程时遇到的那些问题。
 
-### 生成线程
-gevent提供了一些Greenlet初始化的封装.部分比较常用的模块是:
+涉及并发长期存在的问题就是竞争条件(race condition)。简单来说， 当两个并发线程/进程都依赖于某个共享资源同时都尝试去修改它的时候， 就会出现竞争条件。这会导致资源修改的结果状态依赖于时间和执行顺序。 这是个问题，我们一般会做很多努力尝试避免竞争条件， 因为它会导致整个程序行为变得不确定。
+
+最好的办法是始终避免所有全局的状态。全局状态和导入时(import-time)副作用总是会反咬你一口！
+
+### 创建Greenlet
+gevent对Greenlet初始化提供了一些封装，最常用的使用模板之一有:
 ```python
 import gevent
 from gevent import Greenlet
@@ -261,7 +267,7 @@ Hello
 Word up!
 ```
 
-除了用Greenlet的基类，你也可以用Greenlet的子类，重载_run 方法
+除使用基本的Greenlet类之外，你也可以子类化Greenlet类，重载它的`_run`方法。
 ```python
 import gevent
 from gevent import Greenlet
@@ -293,10 +299,10 @@ if __name__ == '__main__': main()
 Hi There!
 ```
 
-### greenlet状态
-像其他编程，Greenlets会以不同的方式失败．一个greenlet可能会抛出一个异常， 失败会使程序停止或者消耗系统很多资源
-greenlet内部的状态通常是一个按时间变化的参数.以下几个状态让你可以监听线程的状态
-- started -- Boolean值, 表明是否Greenlet已经开始
+### Greenlet状态
+就像任何其他成段代码，Greenlet也可能以不同的方式运行失败。 Greenlet可能未能成功抛出异常，不能停止运行，或消耗了太多的系统资源。
+一个greenlet的状态通常是一个依赖于时间的参数。在greenlet中有一些标志， 让你可以监视它的线程内部状态：
+- started -- Boolean, 指示此Greenlet是否已经启动
 - ready() -- Boolean值, 表明是否Greenlet已经停止
 - successful() -- Boolean值, 表明是否Greenlet已经停止并且没有抛出异常
 - value -- 任意，Greenlet返回的值
@@ -342,8 +348,10 @@ if __name__ == '__main__': main()
 ```
 
 ### 程序关闭
-当主程序接受到一个SIGQUIT的时候,Greenlets的失败可能会让程序的执行比预想中长时间．这样的结果称为"zombie processes" ，需要让Python解析器以外的程序杀掉．
-一个常用的模块是在主程序中监听SIGQUIT事件和退出前调用 gevent.shutdown.
+当主程序(main program)收到一个SIGQUIT信号时，不能成功做yield操作的Greenlet可能会令意外地挂起程序的执行。这导致了所谓的僵尸进程， 它需要在Python解释器之外被kill掉。
+
+对此，一个通用的处理模式就是在主程序中监听SIGQUIT信号，在程序退出 调用gevent.shutdown。
+
 **注: 在gevent-1.1.1版本中已经没有gevent.shutdown()方法. 目前还没找到好的解决方法 **
 ```python
 import gevent
@@ -367,40 +375,42 @@ if __name__ == '__main__': main()
 ```
 
 ### 超时设定
-超时是对一推代码或者一个Greenlet运行时间的一种约束.
+超时是一种对一块代码或一个Greenlet的运行时间的约束。
 ```python
+
 import gevent
 from gevent import Timeout
 
-'''
-Illustrates gevent timeout stuff
-'''
-
 seconds = 10
-time_to_wait = 5
 
 timeout = Timeout(seconds)
 timeout.start()
 
 def wait():
-	gevent.sleep(10)
-	
-class TooLong(Exception): pass
+    gevent.sleep(10)
 
-
-def main():
-	try:								#方式一: 通过try/except
-		gevent.spawn(wait).join()
-	except Timeout:
-		print("Timeout")
-		
-	with Timeout(time_to_wait, TooLong):	#方式二: 通过with语句
-		gevent.sleep(10)
-
-if __name__ == '__main__': main()
+try:
+    gevent.spawn(wait).join()
+except Timeout:
+    print('Could not complete')
 
 ```
-另外，gevent同时也提供timeout的参数给各种Greenlet和数据结构相关的调用．例如：
+
+超时类也可以用在上下文管理器(context manager)中, 也就是with语句内。
+```python
+import gevent
+from gevent import Timeout
+
+time_to_wait = 5 # seconds
+
+class TooLong(Exception):
+    pass
+
+with Timeout(time_to_wait, TooLong):
+    gevent.sleep(10)
+```
+
+另外，对各种Greenlet和数据结构相关的调用，gevent也提供了超时参数。 例如：
 ```python
 import gevent
 from gevent import Timeout
@@ -441,8 +451,8 @@ if __name__ == '__main__': main()
 
 ```
 
-### Monkey patching
-我们现在来到了gevent的黑暗面. 直到现在需要推动强大的协程(*coroutin*)模式,前面我也一直避免提到monkey patching. 现在我们来说下monkey patching的黑暗艺术. 如果你注意下, 我们已经触发了monkey.patch_socket()命令, 这完全是个有副作用的命令, 因为它会修改标准库中的socket模块 
+### 猴子补丁(Monkey patching)
+我们现在来到gevent的死角了. 在此之前，我已经避免提到猴子补丁(monkey patching) 以尝试使gevent这个强大的协程模型变得生动有趣，但现在到了讨论猴子补丁的黑色艺术的时候了。你之前可能注意到我们提到了monkey.patch_socket()这个命令，这个纯粹副作用命令是用来改变标准socket库的。
 ```python
 import socket
 
@@ -473,7 +483,11 @@ after monkey patch
 
 ```
 
-python运行时运行很多对象在运行时修改, 包括模块, 类和函数. 这其实很不好因为当出现问题需要进行调试时,由于这个副作用会变得非常困难.除非在极端的情况下当一个库需要通过monkey-patch方式来修改其基本行为. gevent可patching标准库中绝大部分的同步调用, 比如socket, ssl,线程, select模块等等.  
+Python的运行环境允许我们在运行时修改大部分的对象，包括模块，类甚至函数。 这是个一般说来令人惊奇的坏主意，因为它创造了“隐式的副作用”，如果出现问题 它很多时候是极难调试的。虽然如此，在极端情况下当一个库需要修改Python本身 的基础行为的时候，猴子补丁就派上用场了。在这种情况下，gevent能够 修改标准库里面大部分的阻塞式系统调用，包括socket、ssl、threading和 select等模块，而变为协作式运行。
+
+例如，Redis的python绑定一般使用常规的tcp socket来与redis-server实例通信。 通过简单地调用gevent.monkey.patch_all()，可以使得redis的绑定协作式的调度请求，与gevent栈的其它部分一起工作。 
+
+这让我们可以将一般不能与gevent共同工作的库结合起来，而不用写哪怕一行代码。 虽然猴子补丁仍然是邪恶的(evil)，但在这种情况下它是“有用的邪恶(useful evil)”。
 
 ## 数据结构
 
@@ -530,9 +544,7 @@ It's about time
 It's about time
 It's about time
 ```
-
-Event对象的一个扩展AsyncResult,可以让你发送一个值连同唤醒调用.这样有时候调用一个将来或者一个延迟,然后它就可以保存涉及到一个将来的值可以用于任意时间表．
-
+事件对象的一个扩展是AsyncResult，它允许你在唤醒调用上附加一个值。 它有时也被称作是future或defered，因为它持有一个指向将来任意时间可设置 为任何值的引用。
 ```python
 import gevent
 from gevent.event import AsyncResult
@@ -573,8 +585,8 @@ if __name__ == '__main__': main()
 ```
 
 ### 队列
-Queues是一组数据的排序，有常用的 put / get操作，但也可以以另一种方式写入，就是当他们在Greenlets之间可以安全地操作．
-例如如果一个Greenlet在队列中取出一个元素，同样的元素就不会被另一个正在执行的Greenlet取出
+队列是一个排序的数据集合，它有常见的put / get操作，但是它是以在Greenlet之间可以安全操作的方式来实现的。
+举例来说，如果一个Greenlet从队列中取出一项，此项就不会被同时执行的其它Greenlet再取到了。
 ```python
 import gevent, random
 from gevent.queue import Queue
@@ -643,11 +655,11 @@ all tasks finished
 all tasks finished
 ```
 
-Queues也可以在 put或者get的时候阻塞，如果有必要的话．
+如果需要，队列也可以阻塞在put或get操作上。
 
-每个put和get操作也有对应的非阻塞的操作,即put_nowait和 get_nowait, 它们不会抛出gevent.queue.Empty或gevent.queue.Full异常. 
+put和get操作都有非阻塞的版本，put_nowait和get_nowait不会阻塞， 然而在操作不能完成时抛出gevent.queue.Empty或gevent.queue.Full异常。 
 
-在这个例子中，我们有一个boss同时给工人任务，有一个限制是说队列中不能超过３个工人，这个限制意味着put操作会阻塞当队伍中没有空间．相反的get操作会阻塞如果队列中没有元素可取，也可以加入一个timeout的参数来允许队列带着一个异常gevent.queue.Empty退出，如果在Timeout时间范围内没有工作
+在下面例子中，我们让boss与多个worker同时运行，并限制了queue不能放入多于3个元素。 这个限制意味着，直到queue有空余空间之间，put操作会被阻塞。相反地，如果队列中没有元素，get操作会被阻塞。它同时带一个timeout参数，允许在超时时间内如果队列没有元素无法完成操作就抛出gevent.queue.Empty异常。
 ```python
 import gevent
 from gevent.queue import Queue, Empty
@@ -719,8 +731,8 @@ Tasks all completed
 Tasks all completed
 ```
 
-### group和pool
-一个分组是一群受管理和控制的运行中的greenlets的集合. 当映射成为python的multiprocessing库进行并发派送时会翻倍
+### 组合池
+组(group)是一个运行中greenlet的集合，集合中的greenlet像一个组一样会被共同管理和调度。 它也兼饰了像Python的multiprocessing库那样的平行调度器的角色。
 ```python
 import gevent
 from gevent.pool import Group
@@ -760,9 +772,8 @@ baz
 baz
 ```
 
-这对于异步任务分组管理非常有用.
-如上所述, group对分组的greenlet和采用不同方式收集结果数据的派发任务也提供了一个API
-
+在管理异步任务的分组上它是非常有用的
+就像上面所说，Group也以不同的方式为分组greenlet/分发工作和收集它们的结果也提供了API。
 ```python
 import gevent
 from gevent import getcurrent
@@ -812,7 +823,7 @@ Unordered
 ('task', 2)
 ```
 
-池用来动态的管理一群有限并发的greenlets. 一般用在网络或IO并发任务中. 
+池(pool)是一个为处理数量变化并且需要限制并发的greenlet而设计的结构。 在需要并行地做很多受限于网络和IO的任务时常常需要用到它。
 ```python
 import gevent
 from gevent.pool import Pool
@@ -830,7 +841,7 @@ Size: 2		#第二次为2,3
 Size: 1		#第三次为3
 ```
 
-我们使用pool来管理驱动服务, 一个使用poll来管理不同socket的例子是:
+当构造gevent驱动的服务时，经常会将围绕一个池结构的整个服务作为中心。 一个例子就是在各个socket上轮询的类。
 ```python
 from gevent.pool import Pool
 
@@ -859,7 +870,7 @@ class SocketPool(object):
 ```
 
 ### 锁和信号量
-信号量是greenlets协调和并发控制的低阶原语. 一个信号量有两个方法: acquire和release. 一个信号量每调用acqured或release, 其次数就会加一. 如果信号量值为0,其就会阻塞直到release被调用. 
+信号量是一个允许greenlet相互合作，限制并发访问或运行的低层次的同步原语。 信号量有两个方法，acquire和release。在信号量是否已经被 acquire或release，和拥有资源的数量之间不同，被称为此信号量的范围 (the bound of the semaphore)。如果一个信号量的范围已经降低到0，它会阻塞acquire操作直到另一个已经获得信号量的greenlet作出释放。
 ```python
 from gevent import sleep
 from gevent.pool import Pool
@@ -909,10 +920,10 @@ Worker: 5 acquired semaphore
 Worker 5 released semaphore
 ```
 
-一个信号量值为1时可被当做锁. 锁提供了对greenlet的排他运行. 其通常运行在同一时刻只有一个资源被使用的情况
+范围为1的信号量也称为锁(lock)。它向单个greenlet提供了互斥访问。 信号量和锁常常用来保证资源只在程序上下文被单次使用。
 
-### Thread Local
-gevent运行我们在local上下文中使用数据.其内部实现为全局的查找以greenlet.getcurrent()返回值作为私有名词空间的key
+### 线程局部变量(Thread Local)
+Gevent也允许你指定局部于greenlet上下文的数据。 在内部，它被实现为以greenlet的getcurrent()为键， 在一个私有命名空间寻址的全局查找。
 ```python
 import gevent
 from gevent.local import local
@@ -954,10 +965,11 @@ if __name__ == '__main__': main()
 f1 is not local to f2: 'local' object has no attribute 'f1' ({'f2': 2})
 {'globalstash': 0}
 ```
-许多web框架使用gevent的thread local来保存HTTP会话对象.
+
+很多集成了gevent的web框架将HTTP会话对象以线程局部变量的方式存储在gevent内。 
 
 ### 子进程
-gevent1.0中的subprocess模块是对python subprocess模块的补充. 
+自gevent 1.0起，gevent.subprocess，一个Python subprocess模块 的修补版本已经添加。它支持协作式的等待子进程。 
 ```python
 import gevent
 from gevent.subprocess import Popen, PIPE
@@ -983,7 +995,7 @@ cron
 b'Linux'
 ```
 
-许多人想混用gevent和multiprocessing, 但一个很大的问题是multiprocessing提供的进程间通信并不是那么好用. 因为基于multiprocessing.Connection的对象(比如Pipe)会潜在的暴露其文件描述符, 而gevent.socket.wait_read 和 wait_write能在进行实际的读/写前很好的配合ready-to-read/ready-to-write事件.
+很多人也想将gevent和multiprocessing一起使用。最明显的挑战之一 就是multiprocessing提供的进程间通信默认不是协作式的。由于基于 multiprocessing.Connection的对象(例如Pipe)暴露了它们下面的文件描述符(file descriptor)，gevent.socket.wait_read和wait_write 可以用来在直接读写之前协作式的等待ready-to-read/ready-to-write事件。
 ```python
 import gevent
 from multiprocessing import Process, Pipe
@@ -1031,9 +1043,17 @@ hi in 8
 hi in 9
 ```
 
+然而要注意，组合multiprocessing和gevent必定带来依赖于操作系统(os-dependent)的缺陷，其中有：
+- 在兼容POSIX的系统创建子进程(forking)之后，在子进程的gevent的状态是不适定的(ill-posed)。一个副作用就是， multiprocessing.Process创建之前的greenlet创建动作，会在父进程和子进程两方都运行。
+- 上例的put_msg()中的a.send()可能依然非协作式地阻塞调用的线程：一个ready-to-write事件只保证写了一个byte。在尝试写完成之前底下的buffer可能是满的。
+- 上面表示的基于wait_write()/wait_read()的方法在Windows上不工作 (IOError: 3 is not a socket (files are not supported))，因为Windows不能监视pipe事件。
+
+Python包gipc以大体上透明的方式在 兼容POSIX系统和Windows上克服了这些挑战。它提供了gevent感知的基于 multiprocessing.Process的子进程和gevent基于pipe的协作式进程间通信。
+
 ### Actors
-actor模型是源于Erlang语句的高阶并发模型. 其原理是一群相互独立的actor集合有个公共的由其他actor提供的来源. actor主循环迭代消息并根据对应的行为进行相关的操作.
-gevent并不提供actor类型, 但我们可以通过继承Greenlet类并在内部使用Queue对象来模拟
+actor模型是一个由于Erlang变得普及的更高层的并发模型。 简单的说它的主要思想就是许多个独立的Actor，每个Actor有一个可以从其它Actor接收消息的收件箱。Actor内部的主循环遍历它收到的消息，并根据它期望的行为来采取行动。
+
+Gevent没有原生的Actor类型，但在一个子类化的Greenlet内使用队列， 我们可以定义一个非常简单的。
 ```python
 import gevent
 from gevent import Greenlet
