@@ -4,11 +4,11 @@ gevent是个基于libev的并发库, 给实时网络和并发任务提供了简�
 ## 核心
 
 ### greenlets
-在gevent中主要使用Greenlet,给Python提供一个轻量级的协同程序,作为一个C的扩展模块.Greenlets主程序运行的所有系统进程是合理安排的. 这不同于任何multiprocessing或者multithreading提供的库和POSIX线程，这是真正的并行多处理器或多线程库提供真正的并行结构
+在gevent中用到的主要模式是Greenlet, 它是以C扩展模块形式接入Python的轻量级协程。 Greenlet全部运行在主程序操作系统进程的内部，但它们被协作式地调度。。**在任何时刻，只有一个协程在运行. **这与multiprocessing或threading等提供真正并行构造的库是不同的。 这些库轮转使用操作系统调度的进程和线程，是真正的并行
 
 ### 同步和异步执行
-并发的核心思想是一个更大的任务可以分解成多个子任务，其运行不依赖于其他任务的集合，因此可以异步运行 ，而不是一个在时间同步。两个执行程序间的转换是一个上下文转换(*context switch*)。
-在gevent中一个关联转换可以通过 yielding 来实现.这在gevent中可以通过调用 gevent.sleep(0).
+并发的核心思想在于，大的任务可以分解成一系列的子任务，后者可以被调度成同时执行或异步执行，而不是一次一个地或者同步地执行。两个子任务之间的切换也就是上下文切换。
+在gevent里面，上下文切换是通过yielding来完成的. 在下面的例子里， 我们有两个上下文，通过调用gevent.sleep(0)，它们各自yield向对方。
 ```python
 import gevent
 
@@ -33,6 +33,9 @@ Explicit context to bar
 Explicit context switch to foo again
 Implicit context switch back to bar
 ```
+
+下图将控制流形象化，就像在调试器中单步执行整个程序，以说明上下文切换如何发生。
+![调用流程](attachment/img/1/flow.gif)
 
 gevent真正的能力在于我们把它用于网络和IO相关的功能,相互之间协调的工作
 ```python
