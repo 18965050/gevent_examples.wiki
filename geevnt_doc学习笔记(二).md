@@ -164,6 +164,6 @@ Greenlet对象有个bool值(内部实现了`__nonzero__`或`__bool__`方法), �
 	参数被传入到`Greenlet.__init__()`方法中
 
 	1.1b1版本变化: 如果一个函数不是可调用, 会立刻抛出TypeError,而不是生成一个greenlet再抛出TypeError
-
+- spawn_later(seconds, function, *args, **kwargs): 
 
 

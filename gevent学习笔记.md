@@ -4,7 +4,7 @@ gevent是个基于libev的并发库, 给实时网络和并发任务提供了简�
 ## 核心
 
 ### greenlets
-在gevent中用到的主要模式是Greenlet, 它是以C扩展模块形式接入Python的轻量级协程。 Greenlet全部运行在主程序操作系统进程的内部，但它们被协作式地调度。。**在任何时刻，只有一个协程在运行. **这与multiprocessing或threading等提供真正并行构造的库是不同的。 这些库轮转使用操作系统调度的进程和线程，是真正的并行
+在gevent中用到的主要模式是Greenlet, 它是以C扩展模块形式接入Python的轻量级协程。 Greenlet全部运行在主程序操作系统进程的内部，但它们被协作式地调度。**在任何时刻，只有一个协程在运行.**, 这与multiprocessing或threading等提供真正并行构造的库是不同的。 这些库轮转使用操作系统调度的进程和线程，是真正的并行
 
 ### 同步和异步执行
 并发的核心思想在于，大的任务可以分解成一系列的子任务，后者可以被调度成同时执行或异步执行，而不是一次一个地或者同步地执行。两个子任务之间的切换也就是上下文切换。
@@ -280,6 +280,7 @@ class MyGreenlet(Greenlet):
 	
 	def __init__(self, message, n):
 		Greenlet.__init__(self)
+		# super().__init__()        # 也可以写成这样
 		self.message = message
 		self.n = n
 		
@@ -348,7 +349,7 @@ if __name__ == '__main__': main()
 ```
 
 ### 程序关闭
-当主程序(main program)收到一个SIGQUIT信号时，不能成功做yield操作的Greenlet可能会令意外地挂起程序的执行。这导致了所谓的僵尸进程， 它需要在Python解释器之外被kill掉。
+当主程序(main program)收到一个SIGQUIT信号时，不能成功做yield操作的Greenlet可能会意外地挂起程序的执行。这导致了所谓的僵尸进程， 它需要在Python解释器之外被kill掉。
 
 对此，一个通用的处理模式就是在主程序中监听SIGQUIT信号，在程序退出 调用gevent.shutdown。
 
@@ -659,7 +660,7 @@ all tasks finished
 
 put和get操作都有非阻塞的版本，put_nowait和get_nowait不会阻塞， 然而在操作不能完成时抛出gevent.queue.Empty或gevent.queue.Full异常。 
 
-在下面例子中，我们让boss与多个worker同时运行，并限制了queue不能放入多于3个元素。 这个限制意味着，直到queue有空余空间之间，put操作会被阻塞。相反地，如果队列中没有元素，get操作会被阻塞。它同时带一个timeout参数，允许在超时时间内如果队列没有元素无法完成操作就抛出gevent.queue.Empty异常。
+在下面例子中，我们让boss与多个worker同时运行，并限制了queue不能放入多于3个元素。 这个限制意味着，直到queue有空余空间之前，put操作会被阻塞。相反地，如果队列中没有元素，get操作会被阻塞。它同时带一个timeout参数，允许在超时时间内如果队列没有元素无法完成操作就抛出gevent.queue.Empty异常。
 ```python
 import gevent
 from gevent.queue import Queue, Empty
