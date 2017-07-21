@@ -1111,3 +1111,6 @@ def main():
 if __name__ == '__main__': main()
 
 ```
+
+## 参考资料
+[一起读 Gevent 源码](http://python.jobbole.com/86686/,一起读 Gevent 源码)
